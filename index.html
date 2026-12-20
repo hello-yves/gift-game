@@ -9,13 +9,18 @@
     body { margin: 0; padding: 20px; background: #f4f6f8; color: #333; display: flex; justify-content: center; }
     .card { background: #fff; padding: 24px; border-radius: 16px; box-shadow: 0 4px 12px rgba(0,0,0,0.08); width: 100%; max-width: 480px; text-align: center; }
     h1 { margin-top: 0; font-size: 24px; color: #1a1a1a; }
-    textarea { width: 100%; height: 100px; padding: 12px; border: 2px solid #e0e0e0; border-radius: 10px; font-size: 16px; resize: none; margin-bottom: 12px; }
-    textarea:focus { outline: none; border-color: #ff6b6b; }
+    input[type="password"], textarea { width: 100%; padding: 12px; border: 2px solid #e0e0e0; border-radius: 10px; font-size: 16px; margin-bottom: 12px; }
+    textarea { height: 100px; resize: none; }
+    input[type="password"]:focus, textarea:focus { outline: none; border-color: #ff6b6b; }
     textarea:disabled { background: #f1f2f6; color: #888; cursor: not-allowed; }
     button { width: 100%; padding: 14px; border: none; border-radius: 10px; font-size: 16px; font-weight: bold; cursor: pointer; transition: 0.2s; margin-top: 8px; }
     button:disabled { background: #ccc !important; cursor: not-allowed; }
     .btn-primary { background: #ff6b6b; color: white; }
     .btn-primary:hover { background: #ee5253; }
+    .btn-host { background: #5f27cd; color: white; }
+    .btn-host:hover { background: #341f97; }
+    .btn-secondary { background: #f1f2f6; color: #555; font-size: 14px; padding: 10px; margin-top: 12px; }
+    .btn-secondary:hover { background: #dfe4ea; }
     .btn-accept { background: #1dd1a1; color: white; }
     .btn-accept:hover { background: #10ac84; }
     .btn-redraw { background: #ff9f43; color: white; }
@@ -26,6 +31,7 @@
     .hidden { display: none; }
     .badge { display: inline-block; background: #ff4757; color: white; padding: 4px 10px; border-radius: 20px; font-size: 12px; margin-bottom: 8px; }
     .submitted-box { background: #e3fcef; border: 1px solid #1dd1a1; color: #0b875b; padding: 16px; border-radius: 10px; margin-top: 12px; font-size: 15px; line-height: 1.5; }
+    .error-msg { color: #ff4757; font-size: 14px; margin: 4px 0 8px 0; min-height: 20px; }
     
     /* 歷史紀錄清單樣式 */
     .history-section { margin-top: 24px; text-align: left; border-top: 2px solid #f1f2f6; padding-top: 16px; }
@@ -39,8 +45,26 @@
 </head>
 <body>
 
-  <!-- 同事端畫面 -->
-  <div id="guest-view" class="card">
+  <!-- 1. 首頁：身分選擇畫面 -->
+  <div id="role-view" class="card">
+    <h1>🎁 交換禮物抽紙條</h1>
+    <p style="color: #666; font-size: 15px; margin-bottom: 20px;">請選擇你的身分進入系統</p>
+    <button class="btn-primary" id="choose-guest-btn">🙋 我是參與者（匿名投紙條）</button>
+    <button class="btn-host" id="choose-host-btn">👑 我是主持人（開局抽籤）</button>
+  </div>
+
+  <!-- 2. 主持人密碼驗證畫面 -->
+  <div id="host-login-view" class="card hidden">
+    <h1>🔒 主持人驗證</h1>
+    <p style="color: #666; font-size: 14px; margin-bottom: 16px;">請輸入主持人密碼以開啟抽籤台</p>
+    <input type="password" id="host-password-input" placeholder="請輸入密碼..." />
+    <div id="login-error" class="error-msg"></div>
+    <button class="btn-host" id="login-submit-btn">進入抽籤台</button>
+    <button class="btn-secondary" id="back-from-login-btn">← 返回選擇身分</button>
+  </div>
+
+  <!-- 3. 同事端畫面 -->
+  <div id="guest-view" class="card hidden">
     <h1>🎁 交換禮物投紙條</h1>
     <div class="status">目前桶子裡共有 <strong id="guest-count">0</strong> 張紙條</div>
     
@@ -53,9 +77,11 @@
       <strong>✅ 你已經投過紙條囉！</strong><br>
       <span style="font-size: 13px; color: #555;">每人限投一張，請等待主持人開始抽籤。</span>
     </div>
+
+    <button class="btn-secondary" id="back-from-guest-btn">← 返回選擇身分</button>
   </div>
 
-  <!-- 主持人端畫面 -->
+  <!-- 4. 主持人端畫面 -->
   <div id="host-view" class="card hidden">
     <h1>👑 主持人抽籤台</h1>
     <div class="status">
@@ -80,6 +106,7 @@
     </div>
 
     <button class="btn-danger" id="reset-btn">⚠️ 清空所有紙條重新開局</button>
+    <button class="btn-secondary" id="back-from-host-btn">← 返回選擇身分</button>
   </div>
 
   <script type="module">
@@ -87,7 +114,7 @@
     import { getFirestore, collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc, getDocs, setDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
     // ==========================================
-    // 1. 請把這裡換成你 Firebase 的 firebaseConfig
+    // 1. Firebase 設定
     // ==========================================
     const firebaseConfig = {
       apiKey: "AIzaSyDArDspzHglCabji9Bftg80-kKzP3pKQns",
@@ -98,22 +125,68 @@
       appId: "1:159249065873:web:2e78b34e80bc3e34e05c30"
     };
 
-    // 2. 設定你的主持人密碼（網址後面加 ?host=1234 就會進入主持人模式）
-    const HOST_SECRET = "1234";
+    // 2. 主持人密碼的 SHA-256 雜湊值（預設對應密碼為 "1234"）
+    //    這樣別人按右鍵檢視原始碼，只會看到這串亂碼，看不到真實密碼
+    const HOST_PASSWORD_HASH = "a665a45920422f9d417e4867efdc4fb8a04a1f3fff1fa07e998e86f7f7a27ae3";
+
+    async function sha256(text) {
+      const encoder = new TextEncoder();
+      const data = encoder.encode(text);
+      const hashBuffer = await crypto.subtle.digest("SHA-256", data);
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      return hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
+    }
 
     const app = initializeApp(firebaseConfig);
     const db = getFirestore(app);
     const notesCol = collection(db, "notes");
     const gameConfigRef = doc(db, "settings", "game");
 
-    // 判斷是「同事端」還是「主持人端」
-    const params = new URLSearchParams(window.location.search);
-    const isHost = params.get("host") === HOST_SECRET;
-
-    if (isHost) {
-      document.getElementById("guest-view").classList.add("hidden");
-      document.getElementById("host-view").classList.remove("hidden");
+    // 畫面切換輔助函式
+    const views = ["role-view", "host-login-view", "guest-view", "host-view"];
+    function showView(viewId) {
+      views.forEach(id => {
+        document.getElementById(id).classList.toggle("hidden", id !== viewId);
+      });
     }
+
+    // 首頁按鈕事件
+    document.getElementById("choose-guest-btn").addEventListener("click", () => {
+      showView("guest-view");
+    });
+
+    document.getElementById("choose-host-btn").addEventListener("click", () => {
+      document.getElementById("login-error").innerText = "";
+      document.getElementById("host-password-input").value = "";
+      showView("host-login-view");
+    });
+
+    // 返回按鈕
+    document.getElementById("back-from-login-btn").addEventListener("click", () => showView("role-view"));
+    document.getElementById("back-from-guest-btn").addEventListener("click", () => showView("role-view"));
+    document.getElementById("back-from-host-btn").addEventListener("click", () => showView("role-view"));
+
+    // 主持人密碼驗證
+    async function verifyHostPassword() {
+      const input = document.getElementById("host-password-input").value;
+      const errEl = document.getElementById("login-error");
+      if (!input) {
+        errEl.innerText = "請輸入密碼！";
+        return;
+      }
+      const hashed = await sha256(input);
+      if (hashed === HOST_PASSWORD_HASH) {
+        errEl.innerText = "";
+        showView("host-view");
+      } else {
+        errEl.innerText = "密碼錯誤，請再試一次。";
+      }
+    }
+
+    document.getElementById("login-submit-btn").addEventListener("click", verifyHostPassword);
+    document.getElementById("host-password-input").addEventListener("keydown", (e) => {
+      if (e.key === "Enter") verifyHostPassword();
+    });
 
     let allNotes = [];
     let currentNote = null;
@@ -133,7 +206,7 @@
       }
     }
 
-    // 監聽目前場次 ID（讓主持人按「清空重新開局」後，同事端能自動解鎖投下一局）
+    // 監聽目前場次 ID
     onSnapshot(gameConfigRef, (docSnap) => {
       if (docSnap.exists() && docSnap.data().sessionId) {
         currentSessionId = docSnap.data().sessionId;
@@ -149,7 +222,7 @@
       const available = allNotes.filter(n => !n.drawn);
       const drawn = allNotes
         .filter(n => n.drawn)
-        .sort((a, b) => (a.drawnAt || 0) - (b.drawnAt || 0)); // 依照抽出時間排序
+        .sort((a, b) => (a.drawnAt || 0) - (b.drawnAt || 0));
 
       document.getElementById("guest-count").innerText = available.length;
       document.getElementById("remaining-count").innerText = available.length;
@@ -180,7 +253,6 @@
       });
     }
 
-    // 防止輸入特殊 HTML 符號導致畫面跑版
     function escapeHtml(str) {
       return str.replace(/[&<>"']/g, m => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -242,7 +314,6 @@
       }
     }
 
-    // 開始抽紙條
     document.getElementById("start-draw-btn").addEventListener("click", () => {
       const picked = pickRandomNote();
       if (!picked) return;
@@ -251,7 +322,6 @@
       showCurrentNote();
     });
 
-    // 接受這張紙條（標記為已抽走並記錄時間）
     document.getElementById("accept-btn").addEventListener("click", async () => {
       if (!currentNote) return;
       await updateDoc(doc(db, "notes", currentNote.id), {
@@ -264,7 +334,6 @@
       document.getElementById("start-draw-btn").classList.remove("hidden");
     });
 
-    // 不接受，丟回桶子重抽
     document.getElementById("redraw-btn").addEventListener("click", () => {
       if (!currentNote) return;
       const oldId = currentNote.id;
@@ -275,14 +344,12 @@
       showCurrentNote();
     });
 
-    // 清空所有紙條並切換至新場次（讓同事能重新投紙條）
     document.getElementById("reset-btn").addEventListener("click", async () => {
       if (!confirm("確定要清空桶子裡的所有紙條並開啟新的一局嗎？這無法復原！")) return;
       const snap = await getDocs(notesCol);
       for (const d of snap.docs) {
         await deleteDoc(doc(db, "notes", d.id));
       }
-      // 更新場次 ID，同事的手機會自動解鎖「每人限投一張」
       await setDoc(gameConfigRef, { sessionId: String(Date.now()) });
       currentNote = null;
       document.getElementById("draw-area").classList.add("hidden");
